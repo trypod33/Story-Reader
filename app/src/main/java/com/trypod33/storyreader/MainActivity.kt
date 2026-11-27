@@ -229,7 +229,7 @@ class MainActivity : Activity() {
         val p = Prefs.lastPath(this)
         if (Live.book.isEmpty() && p != null && File(p).exists()) {
             val n = Prefs.lastName(this) ?: ""
-            launch(p, n, Prefs.pos(this, n))
+            launch(p, n, Prefs.pos(this, n), autoplay = false)
             status.text = "Reopened ${n}. Tap Play."
         }
     }
@@ -270,8 +270,13 @@ class MainActivity : Activity() {
             val line = l.getLineForOffset(off)
             if (line != lastLine) {
                 lastLine = line
-                val y = l.getLineTop(line)
-                scroller.smoothScrollTo(0, (y - scroller.height / 3).coerceAtLeast(0))
+                // Clamp to the scrollable range: past the end of the text the
+                // wanted position exceeds the max scroll, and an unclamped
+                // smooth scroll overshoots the bottom edge and springs back
+                // (the end-of-text bounce).
+                val max = (reader.height - scroller.height).coerceAtLeast(0)
+                val y = (l.getLineTop(line) - scroller.height / 3).coerceIn(0, max)
+                if (Math.abs(y - scroller.scrollY) > 2) scroller.smoothScrollTo(0, y)
             }
         }
     }
@@ -367,13 +372,14 @@ class MainActivity : Activity() {
         if (spinner.selectedItemPosition != pos) spinner.setSelection(pos, false)
     }
 
-    private fun launch(path: String, name: String, chunk: Int) {
+    private fun launch(path: String, name: String, chunk: Int, autoplay: Boolean = true) {
         Prefs.setLast(this, path, name)
         val i = Intent(this, StoryService::class.java)
             .setAction(StoryService.ACTION_OPEN)
             .putExtra("path", path)
             .putExtra("name", name)
             .putExtra("chunk", chunk)
+            .putExtra("autoplay", autoplay)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
     }
 

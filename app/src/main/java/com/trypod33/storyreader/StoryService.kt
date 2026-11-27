@@ -132,6 +132,7 @@ class StoryService : Service() {
                 val path = intent.getStringExtra("path") ?: return START_NOT_STICKY
                 val name = intent.getStringExtra("name") ?: "book"
                 val chunk = intent.getIntExtra("chunk", 0)
+                val autoplay = intent.getBooleanExtra("autoplay", true)
                 val text = try { File(path).readText() } catch (e: Exception) { "" }
                 if (text.isBlank()) {
                     Live.state = "Could not read that file"
@@ -151,15 +152,20 @@ class StoryService : Service() {
                 Live.chunkOffsets = offs.toIntArray()
                 book = name
                 idx = if (chunks.isEmpty()) 0 else chunk.coerceIn(0, chunks.size - 1)
-                paused = false
+                paused = !autoplay
                 stopping = false
                 resumeMs = Prefs.posMs(this, name)
                 resuming = resumeMs > 0
                 Live.book = name
-                Live.state = "Reading, paragraph ${idx + 1} of ${chunks.size}"
                 startForeground(1, buildNotif())
-                grabFocus()
-                speak()
+                if (paused) {
+                    speak()
+                    Live.state = "Loaded, paragraph ${idx + 1} of ${chunks.size}. Tap Play."
+                    Live.post()
+                } else {
+                    grabFocus()
+                    speak()
+                }
             }
             ACTION_TOGGLE -> if (paused) resume() else pause()
             ACTION_PLAY -> { paused = false; speak() }
@@ -198,6 +204,7 @@ class StoryService : Service() {
         Live.state = if (paused) "Paused at paragraph ${idx + 1} of ${chunks.size} (${engineLabel()})"
                      else "Reading, paragraph ${idx + 1} of ${chunks.size} (${engineLabel()})"
         Live.post()
+        if (paused) { updateNotif(); return }   // fill the pane, play nothing
         if (wake == null) {
             wake = (getSystemService(POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "storyreader:tts")
